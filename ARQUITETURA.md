@@ -82,6 +82,7 @@ Campos relevantes já decididos:
 
 - Recursivo: sub-receita = custo total ÷ rendimento.
 - Protege contra referência circular e contra itens sem preço ou sem conversão (mostra o motivo).
+- **Janela de preços (v1_80, fixa, sem configuração):** `custoPorBaseDoItem` usa a média dos preços dos últimos 6 meses; sem preço, 1 ano; depois 2 anos; senão o último preço (`precosDaJanela`, `notaDaJanela`; a nota aparece junto do custo via `custoRegraTxt`). A janela conta a partir de `PRECO_REF`, definido com `comPrecoRef(data, fn)`: data do preparo nos custos de preparo, data da transformação no valor estimado dela, hoje no resto. Preços posteriores à referência são ignorados; sem nenhum até ela, usa o mais antigo. **Todo cálculo novo de custo de preparo precisa passar por `comPrecoRef`.** `custoRealizado` é regravado ao abrir o preparo.
 - Rendimento %: bruto = líquido ÷ rendimento%.
 - Custo mínimo/indivisibilidade: soma o mesmo item dentro da receita/preparo **antes** de aplicar a regra e depois rateia.
 - Conversão peso↔volume via densidade do item (`densidadeDoItem`, `converterPesoVolumeDoItem`).

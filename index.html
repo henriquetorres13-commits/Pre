@@ -3860,6 +3860,42 @@ function paraBase(qtd, unidadeId){
   if(!u || qtd==null) return null;
   return qtd * u.fator;
 }
+/* ---- Janela de preços do custo (v1_80) ----
+   Regra fixa: últimos 6 meses; sem preço, 1 ano; depois 2 anos; senão o último preço.
+   A janela conta a partir de PRECO_REF (data do preparo/transformação) ou de hoje; preços posteriores à
+   referência são ignorados. Sem nenhum preço até a referência, usa o mais antigo registrado. */
+let PRECO_REF = null; // 'AAAA-MM-DD' ou null (hoje)
+function comPrecoRef(data, fn){
+  const antes = PRECO_REF; PRECO_REF = data || null;
+  try{ return fn(); } finally{ PRECO_REF = antes; }
+}
+function mesesAntes(data, meses){
+  const [a,m,d] = data.split('-').map(Number);
+  const ultimoDia = new Date(Date.UTC(a, m-meses, 0)).getUTCDate();
+  return new Date(Date.UTC(a, m-1-meses, Math.min(d, ultimoDia))).toISOString().slice(0,10);
+}
+function precosDaJanela(lista, ref){
+  const ate = lista.filter(p=>p.data && p.data<=ref);
+  if(!ate.length){
+    const datas = lista.map(p=>p.data||'').sort();
+    return { precos: lista.filter(p=>(p.data||'')===datas[0]), tipo:'posterior', data: datas[0] };
+  }
+  for(const meses of [6,12,24]){
+    const corte = mesesAntes(ref, meses);
+    const dentro = ate.filter(p=>p.data>=corte);
+    if(dentro.length) return { precos: dentro, tipo: meses };
+  }
+  const ultima = ate.reduce((m,p)=>p.data>m?p.data:m, '');
+  return { precos: ate.filter(p=>p.data===ultima), tipo:'ultimo', data: ultima };
+}
+function notaDaJanela(j){
+  const mes = d => d ? d.slice(5,7)+'/'+d.slice(0,4) : 'data não informada';
+  if(j.tipo===6) return null;
+  if(j.tipo===12) return 'média de 1 ano (sem preço em 6 meses)';
+  if(j.tipo===24) return 'média de 2 anos (sem preço em 1 ano)';
+  if(j.tipo==='ultimo') return `preço de ${mes(j.data)} (sem preço em 2 anos)`;
+  return `preço de ${mes(j.data)} (sem preço até a data de referência)`;
+}
 /* Preço médio, em R$ por unidade-base (g, ml ou un), calculado a partir de
    CADA registro de preço que tiver quantidade/unidade de referência informada
    (preço-por-base de cada registro, depois tirada a média) — permite embalagens
@@ -3876,12 +3912,15 @@ function custoPorBaseDoItem(itemId){
     return true;
   });
   if(!precosComRef.length) return null;
-  const custosPorBase = precosComRef
+  const validos = precosComRef.filter(p=>paraBase(p.quantidadeRef, p.unidadeRefId)>0 && isFinite(p.preco/paraBase(p.quantidadeRef, p.unidadeRefId)));
+  if(!validos.length) return null;
+  const janela = precosDaJanela(validos, PRECO_REF || todayLocal());
+  const custosPorBase = janela.precos
     .map(p=>{ const emBase = paraBase(p.quantidadeRef, p.unidadeRefId); return emBase>0 ? p.preco/emBase : null; })
     .filter(v=>v!=null && isFinite(v));
   if(!custosPorBase.length) return null;
-  const dimensao = unidadeById(precosComRef[0].unidadeRefId).dimensao;
-  return { valorPorBase: mediaSimples(custosPorBase), dimensao };
+  const dimensao = unidadeById(janela.precos[0].unidadeRefId).dimensao;
+  return { valorPorBase: mediaSimples(custosPorBase), dimensao, nota: notaDaJanela(janela) };
 }
 /* Rodadas de uma transformação: [{cozido, caldo, pure}] (purê com caldo). Cada linha é uma rodada de
    processamento; o cozimento é feito de uma vez só, então a soma dos "cozido" é o total que foi ao fogo.
@@ -3902,7 +3941,7 @@ function custoTotalDaTransformacao(t){
   if(t.custoTotal!=null) return {valor:t.custoTotal, estimado:false};
   const uComprada = unidadeById(t.unidadeCompradaId);
   if(!uComprada || !(t.quantidadeComprada>0)) return null;
-  const base = custoPorBaseDoItem(t.itemOrigemId);
+  const base = comPrecoRef(t.data, ()=>custoPorBaseDoItem(t.itemOrigemId));
   if(!base || base.dimensao!==uComprada.dimensao) return null;
   return {valor: paraBase(t.quantidadeComprada, t.unidadeCompradaId)*base.valorPorBase, estimado:true};
 }
@@ -4121,6 +4160,7 @@ function custoRegraTxt(c){
     partes.push(`proporcional ${fmtMoney(c.proporcional)} → ${c.regra}`);
     if(c.consol) partes.push('rateado entre as linhas deste item');
   }
+  if(c.nota) partes.push(c.nota);
   return partes.length ? ` (${partes.join(' · ')})` : '';
 }
 /* Conversão cadastrada no item de contagem: 1 un = X g (ou ml). porUn = X na unidade-base (g/ml). */
@@ -4241,7 +4281,7 @@ function custoIngrediente(ing, path, ctx){
     if(r.erro) return {valor:null, motivo:r.erro};
     cobrada = r.qtdBase; aplicada = r.aplicada; descricao = r.descricao;
   }
-  return {valor: cobrada*base.valorPorBase, motivo:null, parcial:false,
+  return {valor: cobrada*base.valorPorBase, motivo:null, parcial:false, nota: base.nota||null,
           proporcional: aplicada ? qtdEmBase*base.valorPorBase : null,
           regra: aplicada ? descricao : null, consol: aplicada && consol,
           conv: convertido ? {necessarias: qtdEmBase, cobradas: cobrada} : null};
@@ -5119,7 +5159,7 @@ function openPreparoNovoMini(receita){
       rendimentoPercent: ing.itemId ? (ing.rendimentoPercent??null) : null, transformacaoId: null,
       pureDisponivel: null, gPorcao: null
     }));
-    const {total} = custoReceitaState(ingsBase, new Set([receita.id]));
+    const {total} = comPrecoRef(data, ()=>custoReceitaState(ingsBase, new Set([receita.id])));
     const preparoId = await putRecord('receita_preparos', {receitaId: receita.id, data, escala, custoRealizado: total>0?total:null, pesoFinalReal:null, porcoesFinais:null, rodadaGrupos:null, rodadas:null, obs:'', fatorBase: fatorBase||null});
     let ordem = 0;
     for(const ing of ingsBase) await putRecord('preparo_ingredientes', {...ing, preparoId, ordem: ordem++});
@@ -5161,7 +5201,7 @@ function openPreparoView(receita, preparo, opts){
       extra.rendimentoPadrao = padrao;
     }
     const efetivaCusto = qtdEfetivaIng(ing);
-    const c = custoIngrediente({...ing, quantidade: efetivaCusto}, custoPath, ctxRegras);
+    const c = comPrecoRef(preparo.data, ()=>custoIngrediente({...ing, quantidade: efetivaCusto}, custoPath, ctxRegras));
     if(c.valor!=null) custoVivoTotal += c.valor; else if(ing.itemId||ing.grupoId||ing.subReceitaId) custoFaltantes++;
     const custoItemTxt = c.valor!=null ? ` <span class="hint">≈ ${fmtMoney(c.valor)}${escapeHtml(custoRegraTxt(c))}</span>` : '';
     let porcaoTxt = '';
@@ -5417,7 +5457,7 @@ function openPreparoIngredienteEdit(receita, preparo, ingOriginal){
     const unidadeOpts = UNIDADES.map(u=>`<option value="${u.id}" ${state.unidadeId===u.id?'selected':''}>${escapeHtml(u.nome)} (${escapeHtml(u.simbolo)})</option>`).join('');
     const padrao = state.itemId ? rendimentoPadraoReceita(receita.id, state.itemId) : null;
     const efetiva = qtdEfetivaIng(state);
-    const custo = (state.itemId||state.grupoId||state.subReceitaId) ? custoIngrediente({...state, quantidade: efetiva}, new Set([receita.id]), ctxPie()) : null;
+    const custo = (state.itemId||state.grupoId||state.subReceitaId) ? comPrecoRef(preparo.data, ()=>custoIngrediente({...state, quantidade: efetiva}, new Set([receita.id]), ctxPie())) : null;
     const custoTxt = custo ? (custo.valor!=null ? `≈ ${fmtMoney(custo.valor)}${custo.parcial?' (sub-receita com custo parcial)':''}${custoRegraTxt(custo)}` : `Custo indisponível — ${custo.motivo}`) : '';
     const html = `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
@@ -5493,7 +5533,7 @@ function openPreparoIngredienteEdit(receita, preparo, ingOriginal){
       const el = document.getElementById('pie-custo');
       if(!el) return;
       const efetiva2 = qtdEfetivaIng(state);
-      const c = custoIngrediente({...state, quantidade: efetiva2}, new Set([receita.id]), ctxPie());
+      const c = comPrecoRef(preparo.data, ()=>custoIngrediente({...state, quantidade: efetiva2}, new Set([receita.id]), ctxPie()));
       el.textContent = c.valor!=null ? `≈ ${fmtMoney(c.valor)}${c.parcial?' (sub-receita com custo parcial)':''}${custoRegraTxt(c)}` : `Custo indisponível — ${c.motivo}`;
     }
     document.getElementById('pie-remove').addEventListener('click', async ()=>{
@@ -6055,7 +6095,7 @@ function openPreparoForm(receita, preparo){
       linhasResumo.push(`Total por porção: ${fmtQtd(somaG,u0)}${u0?' '+u0.simbolo:''} (padrão ${fmtQtd(somaPad,u0)}${u0?' '+u0.simbolo:''}) — sem caldo`);
     }
     const efetivo = ingState.map(i=>({...i, quantidade: qtdEfetivaIng(i)}));
-    const {total} = custoReceitaState(efetivo, new Set([receita.id]));
+    const {total} = comPrecoRef(document.getElementById('pp-data').value, ()=>custoReceitaState(efetivo, new Set([receita.id])));
     if(total>0 && N>0) linhasResumo.push(`Custo por porção ≈ ${fmtMoney(total/N)} (${N} porções)`);
     document.getElementById('pp-porcoes-resumo').innerHTML = linhasResumo.map(escapeHtml).join('<br>');
     ppRodadasAtualizarDerivados();
@@ -6284,12 +6324,12 @@ function openPreparoForm(receita, preparo){
       }
       if(!elRow) return;
       if(!ing.itemId && !ing.grupoId && !ing.subReceitaId){ elRow.textContent=''; return; }
-      const c = custoIngrediente({...ing, quantidade: efetiva}, path, montarCtxRegras(ingState));
+      const c = comPrecoRef(document.getElementById('pp-data').value, ()=>custoIngrediente({...ing, quantidade: efetiva}, path, montarCtxRegras(ingState)));
       elRow.textContent = c.valor!=null ? `≈ ${fmtMoney(c.valor)}${c.parcial?' (sub-receita com custo parcial)':''}${custoRegraTxt(c)}` : `Custo indisponível — ${c.motivo}`;
     });
     const totalEl = document.getElementById('pp-custo-total');
     const ingStateEfetivo = ingState.map(i=>({...i, quantidade: qtdEfetivaIng(i)}));
-    const {total, faltantes, parciais} = custoReceitaState(ingStateEfetivo, path);
+    const {total, faltantes, parciais} = comPrecoRef(document.getElementById('pp-data').value, ()=>custoReceitaState(ingStateEfetivo, path));
     let txt = ingState.length ? `Custo do preparo: ${fmtMoney(total)}` : '';
     const avisos = [];
     if(faltantes) avisos.push(`${faltantes} sem preço de referência ou conversão`);
@@ -6373,6 +6413,8 @@ function openPreparoForm(receita, preparo){
     ingState.push({itemId:null, grupoId:null, subReceitaId:null, quantidade:null, quantidadeReal:null, unidadeId:null, estadoId:null, secao:'', observacao:'', rendimentoPercent:null, transformacaoId:null});
     ppRenderIngList();
   });
+  // mudar a data do preparo muda a janela de preços
+  document.getElementById('pp-data').addEventListener('change', ()=>{ ppRefreshCustos(); });
   document.getElementById('pp-escala').addEventListener('input', (e)=>{
     const escala = Number(e.target.value)||0;
     if(escala>0){
@@ -6442,7 +6484,7 @@ function openPreparoForm(receita, preparo){
     if(!data){ avisar('Informe a data.'); return; }
     const escala = Number(document.getElementById('pp-escala').value)||1;
     const ingStateEfetivo = ingState.map(i=>({...i, quantidade: qtdEfetivaIng(i)}));
-    const {total} = custoReceitaState(ingStateEfetivo, new Set([receita.id]));
+    const {total} = comPrecoRef(data, ()=>custoReceitaState(ingStateEfetivo, new Set([receita.id])));
     const obj = editing ? {...preparo} : {};
     obj.receitaId = receita.id;
     obj.data = data;
@@ -8784,7 +8826,7 @@ applyDefaultsToUI();
 fillConfiguracoesForm();
 ativarTelaAcesa();
 /* ---- PWA: versão, armazenamento persistente e service worker ---- */
-const APP_VERSION = 'v1_79';
+const APP_VERSION = 'v1_80';
 document.getElementById('appVersaoTxt').textContent = APP_VERSION;
 if(navigator.storage && navigator.storage.persist){
   navigator.storage.persist().then(ok=>{
