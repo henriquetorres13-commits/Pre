@@ -56,7 +56,7 @@ Stores:
 
 - **Preços:** `categorias`, `subcategorias`, `itens`, `locais`, `precos`, `duplicatas_ignoradas`, `tags`.
 - **Medidas:** `unidades`, `conversoes`, `estados` (cru, cozido, assado...).
-- **Agrupamento de itens:** `grupos_itens`, `grupo_itens_membros`.
+- **Agrupamento de itens:** `grupos_itens` (`nome`), `grupo_itens_membros` (`grupoId`, `itemId`). Na interface chama-se **Ingrediente genérico** (v1_81): um conjunto de itens usado como um ingrediente (`grupoId` em `receita_ingredientes`/`preparo_ingredientes`). Criado e editado pelo seletor de ingrediente (`openGenericoForm`, tela cheia). Custo (`statsGenerico`): média simples dos itens na janela de preços mais recente entre eles; os demais ficam "fora da média". Regra de custo mínimo e densidade por item não se aplicam. Importação de receitas ainda não reconhece genéricos (v1_82).
 - **Receitas:** `receita_categorias`, `receita_subcategorias`, `equipamentos`, `receitas`, `receita_ingredientes`, `receita_etapas`.
 - **Preparos:** `receita_preparos`, `preparo_ingredientes`, `preparo_etapas`.
 - **Transformações:** `transformacoes`.

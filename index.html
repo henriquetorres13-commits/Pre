@@ -287,6 +287,13 @@ html.dark header{background:#0D0F13;color:#ECE7DA;}
 .dup-pair{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 13px;margin-bottom:9px;}
 .dup-pair .dup-sim{font-size:11.5px;color:var(--ink-soft);margin-top:4px;}
 
+.gen-linha{border:none;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:0;min-height:44px;width:100%;flex:none;color:var(--ink)}
+label.gen-item{display:flex;align-items:center;gap:14px;min-height:60px;margin:0;border-bottom:1px solid var(--line);text-transform:none;letter-spacing:0;font-size:15px;font-weight:400;color:var(--ink);cursor:pointer}
+.gen-item input{width:20px;height:20px;flex:none;margin:0;accent-color:var(--accent)}
+.gen-preco{font-size:13px;white-space:nowrap}
+.gen-novo{display:block;width:100%;flex:none;text-align:left;background:none;border-bottom:1px solid var(--line);color:var(--accent);font-weight:700;padding:0;height:48px}
+.gen-editar{background:none;color:var(--accent);font-weight:600;padding:0 0 0 16px;height:44px;flex:none}
+.gen-det summary{list-style:none;color:var(--accent);font-size:13px;font-weight:600;padding:6px 0;cursor:pointer}
 .ajuda-p{margin:2px 0 4px!important;display:flex;align-items:flex-start;gap:6px}
 .ajuda-btn{flex:none;width:18px;height:18px;padding:0;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--ink-soft);font-size:11px;font-weight:700;line-height:16px;cursor:pointer}
 .ajuda-txt{flex:1;min-width:0}
@@ -1561,14 +1568,14 @@ const ingPickerOverlay = document.getElementById('ingPickerOverlay');
 const ingPickerSheet = document.getElementById('ingPickerSheet');
 function alvoLabelDoIngrediente(ing){
   if(ing.itemId){ const it=itemById(ing.itemId); return it?it.nome:'(item removido)'; }
-  if(ing.grupoId){ const g=GRUPOS_ITENS.find(x=>x.id===ing.grupoId); return g?('Grupo: '+g.nome):'(grupo removido)'; }
+  if(ing.grupoId){ const g=GRUPOS_ITENS.find(x=>x.id===ing.grupoId); return g?g.nome:'(ingrediente genérico removido)'; }
   if(ing.subReceitaId){ const r=RECEITAS.find(x=>x.id===ing.subReceitaId); return r?('Receita: '+r.nome):'(receita removida)'; }
   return null;
 }
-function openIngredientePicker({excluirReceitaId, onSelect, apenasItens}){
+function openIngredientePicker({excluirReceitaId, onSelect, apenasItens, onMudou}){
   ingPickerSheet.innerHTML = `
     <h3>${apenasItens?'Selecionar item':'Selecionar ingrediente'}</h3>
-    <div class="searchbar"><div class="search-wrap"><input type="text" id="ip-texto" placeholder="${apenasItens?'Nome do item...':'Nome do item, grupo ou receita...'}"><button type="button" class="search-clear" data-target="ip-texto" aria-label="Limpar">✕</button></div></div>
+    <div class="searchbar"><div class="search-wrap"><input type="text" id="ip-texto" placeholder="${apenasItens?'Nome do item...':'Nome do item, genérico ou receita...'}"><button type="button" class="search-clear" data-target="ip-texto" aria-label="Limpar">✕</button></div></div>
     <div style="display:flex;gap:6px;align-items:center;margin-top:8px">
       <button type="button" class="btn btn-outline btn-xs" id="ip-toggle-filtros">+ Filtros</button>
       <button type="button" class="btn btn-outline btn-xs" id="ip-limpar">✕ Limpar</button>
@@ -1587,6 +1594,7 @@ function openIngredientePicker({excluirReceitaId, onSelect, apenasItens}){
         <select id="ip-rsubcat" style="margin-top:6px"><option value="">Todas subcategorias (receita)</option></select>
       </div>`}
     </div>
+    ${apenasItens?'':'<button type="button" id="ip-novo-gen" class="gen-novo">+ Novo ingrediente genérico</button>'}
     <div id="ip-lista-wrap"><div id="ip-lista"></div></div>
     <div class="sheet-actions"><button class="btn btn-outline btn-block" id="ip-cancelar">Cancelar</button></div>
   `;
@@ -1667,8 +1675,11 @@ function openIngredientePicker({excluirReceitaId, onSelect, apenasItens}){
     let html = '';
     const secao = (titulo, itens, tipo)=> itens.length ? `<div class="hint" style="margin-top:10px">${titulo}</div>` +
       itens.map(x=>`<div class="card ip-row" style="cursor:pointer;align-items:center" data-tipo="${tipo}" data-id="${x.id}">${tipo==='item'?(x.foto?`<img class="ip-thumb" src="${x.foto}" alt="" loading="lazy" decoding="async">`:`<span class="ip-thumb ph">💲</span>`):''}<div class="body"><div class="title">${escapeHtml(x.nome)}</div></div></div>`).join('') : '';
+    if(gruposFiltrados.length) html += '<div class="hint" style="margin-top:10px">Ingredientes genéricos</div>' + gruposFiltrados.map(g=>{
+      const st = statsGenerico(itensDoGenerico(g.id), null);
+      return `<div class="card ip-row" style="cursor:pointer;align-items:center" data-tipo="grupo" data-id="${g.id}"><div class="body"><div class="title">${escapeHtml(g.nome)}</div><div class="view-nota">${st.linhas.length} ${st.linhas.length===1?'item':'itens'}${st.valorPorBase!=null?' · <b style="color:var(--accent)">'+fmtCustoPorBase(st.valorPorBase, st.dimensao)+'</b>':' · sem preço'}</div></div><button type="button" class="gen-editar" data-id="${g.id}">Editar</button></div>`;
+    }).join('');
     html += secao(apenasItens?'':'Itens', itensFiltrados, 'item');
-    html += secao('Grupos', gruposFiltrados, 'grupo');
     html += secao('Receitas (sub-receita)', receitasFiltradas, 'receita');
     document.getElementById('ip-lista').innerHTML = html || '<p class="hint">Nada encontrado.</p>';
     document.querySelectorAll('.ip-row').forEach(row=>row.addEventListener('click', ()=>{
@@ -1676,7 +1687,22 @@ function openIngredientePicker({excluirReceitaId, onSelect, apenasItens}){
       closeIngredientePicker();
       onSelect(tipo, id);
     }));
+    document.querySelectorAll('.gen-editar').forEach(b=>b.addEventListener('click', e=>{
+      e.stopPropagation();
+      abrirGenerico(GRUPOS_ITENS.find(g=>g.id===Number(b.dataset.id)));
+    }));
   }
+  // novo: já escolhe o genérico criado; edição: volta para o seletor
+  function abrirGenerico(grupo){
+    const nome = grupo ? '' : document.getElementById('ip-texto').value.trim();
+    closeIngredientePicker();
+    executarAposHistorico(()=>openGenericoForm(grupo, {nome, onFim:(id)=>{
+      if(onMudou) onMudou();
+      if(!grupo) onSelect('grupo', String(id));
+      else openIngredientePicker({excluirReceitaId, onSelect, apenasItens, onMudou});
+    }}));
+  }
+  if(!apenasItens) document.getElementById('ip-novo-gen').addEventListener('click', ()=> abrirGenerico(null));
   renderLista();
   document.getElementById('ip-texto').addEventListener('input', renderLista);
   document.getElementById('ip-toggle-filtros').addEventListener('click', ()=>{
@@ -2481,7 +2507,7 @@ function openItemView(item, opts){
         const r = u.receita;
         let nota = '';
         if(u.nivel===0) nota = u.linhas.join(' + ');
-        else if(u.nivel===1) nota = [u.linhas.join(' + '), 'via grupo '+u.via.join(', ')].filter(Boolean).join(' · ');
+        else if(u.nivel===1) nota = [u.linhas.join(' + '), 'via '+u.via.join(', ')].filter(Boolean).join(' · ');
         else nota = 'via receita '+u.via.join(', ');
         if(r.arquivada) nota = (nota?nota+' · ':'') + 'arquivada';
         return `<div class="iv-prow" data-rid="${r.id}" style="${r.arquivada?'opacity:.65':''}"><div class="m"><div class="l1">${r.favorita?'★ ':''}${escapeHtml(r.nome)}</div>${nota?`<div class="l2">${escapeHtml(nota)}</div>`:''}</div><span class="ch">›</span></div>`;
@@ -2653,7 +2679,7 @@ function openItemForm(item, opts){
       const nTr = TRANSFORMACOES.filter(t=>t.itemOrigemId===item.id).length;
       if(nRec) usos.push(`${nRec} receita(s)`);
       if(nPrep) usos.push(`${nPrep} preparo(s)`);
-      if(nGrp) usos.push(`${nGrp} grupo(s) de itens`);
+      if(nGrp) usos.push(`${nGrp} ingrediente(s) genérico(s)`);
       if(nTr) usos.push(`${nTr} transformação(ões)`);
       let msg = `Excluir este item? ${nPrecos} registro(s) de preço ligados a ele também serão excluídos.`;
       if(usos.length) msg += `\n\n⚠️ Ele é usado em: ${usos.join(', ')}. Esses registros não serão apagados, mas ficarão com "(item removido)" e sem custo calculável.`;
@@ -3840,6 +3866,150 @@ function dimensaoComumDoGrupo(grupoId){
   if(!dims.length) return null;
   return dims.every(d=>d===dims[0]) ? dims[0] : null;
 }
+/* ---- Ingrediente genérico (v1_81): conjunto de itens usado como um ingrediente só.
+   Gravado nos stores grupos_itens / grupo_itens_membros. A média usa só os itens na janela de preços
+   mais recente entre eles (6 meses; senão 1 ano; 2 anos; último preço), um valor por item. ---- */
+function itensDoGenerico(grupoId){
+  return [...new Set(GRUPO_ITENS_MEMBROS.filter(m=>m.grupoId===grupoId).map(m=>m.itemId))].map(id=>itemById(id)).filter(Boolean);
+}
+function statsGenerico(itens, dimensao){
+  const linhas = itens.map(item=>({item, custo: custoPorBaseDoItem(item.id), usado:false}));
+  if(!dimensao){
+    const cont = {};
+    linhas.forEach(l=>{ if(l.custo) cont[l.custo.dimensao]=(cont[l.custo.dimensao]||0)+1; });
+    dimensao = Object.keys(cont).sort((a,b)=>cont[b]-cont[a])[0] || null;
+  }
+  const ordem = t => ({6:1, 12:2, 24:3, ultimo:4, posterior:5})[t];
+  const validas = linhas.filter(l=>l.custo && l.custo.dimensao===dimensao);
+  if(!validas.length) return {linhas, valorPorBase:null, dimensao, n:0, tipo:null, nota:null};
+  const melhor = Math.min(...validas.map(l=>ordem(l.custo.tipo)));
+  let usadas = validas.filter(l=>ordem(l.custo.tipo)===melhor);
+  if(melhor>=4){
+    const datas = usadas.map(l=>l.custo.data||'').sort();
+    const alvo = melhor===4 ? datas[datas.length-1] : datas[0];
+    usadas = usadas.filter(l=>(l.custo.data||'')===alvo);
+  }
+  usadas.forEach(l=>l.usado=true);
+  return {linhas, valorPorBase: mediaSimples(usadas.map(l=>l.custo.valorPorBase)), dimensao,
+          n: usadas.length, tipo: usadas[0].custo.tipo, nota: usadas[0].custo.nota};
+}
+function motivoForaDaMedia(l, dimensao){
+  if(!l.custo) return 'sem preço';
+  if(l.custo.dimensao!==dimensao) return 'unidade diferente';
+  const p = PRICES.find(x=>x.itemId===l.item.id && x.quantidadeRef!=null && x.data && x.data<=(PRECO_REF||todayLocal()));
+  return p ? `preço de ${p.data.slice(5,7)}/${p.data.slice(0,4)}` : 'sem preço até a data';
+}
+function periodoGenericoTxt(st){
+  return st.tipo===6 ? 'preços dos últimos 6 meses' : (st.nota||'');
+}
+/* Linha "média de X de Y itens ›" (abre a lista) usada na leitura da receita */
+function genericoDetalheHTML(ing){
+  const un = ing.unidadeId ? unidadeById(ing.unidadeId) : null;
+  const st = statsGenerico(itensDoGenerico(ing.grupoId), un?un.dimensao:null);
+  if(!st.linhas.length) return '';
+  const linhas = st.linhas.map(l=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:2px 0"><span>${escapeHtml(l.item.nome)}</span><span style="white-space:nowrap">${l.usado ? fmtCustoPorBase(l.custo.valorPorBase, st.dimensao) : 'fora: '+motivoForaDaMedia(l, st.dimensao)}</span></div>`).join('');
+  return `<details class="gen-det"><summary>média de ${st.n} de ${st.linhas.length} ${st.linhas.length===1?'item':'itens'} ›</summary><div class="view-nota">${linhas}</div></details>`;
+}
+/* Criar/editar um ingrediente genérico (tela cheia, na primeira camada livre). onFim(id|null) roda depois de salvar/excluir. */
+function openGenericoForm(grupo, opts){
+  opts = opts || {};
+  const level = !camadaMain.ativa() ? null : (!camadaSub.ativa() ? true : 'sub2');
+  const camada = level==='sub2' ? camadaSub2 : (level ? camadaSub : camadaMain);
+  const antes = grupo ? itensDoGenerico(grupo.id) : [];
+  const marcados = new Set(antes.map(i=>i.id));
+  const nomeInicial = grupo ? grupo.nome : (opts.nome||'');
+  const assinatura = ()=> JSON.stringify([document.getElementById('gen-nome').value.trim(), [...marcados].sort((a,b)=>a-b)]);
+  const comum = campo => antes.length && antes.every(i=>i[campo]===antes[0][campo]) ? antes[0][campo] : null;
+  openLayer(`<div class="pf">
+    <div class="pf-top" style="padding-right:20px">
+      <button type="button" class="pf-cancel" id="gen-cancel" style="padding:0;height:44px;color:var(--accent)">Cancelar</button>
+      <h3 style="font-size:16px">Ingrediente genérico</h3>
+      <button type="button" class="pf-save" id="gen-save" style="flex:none;height:44px;padding:0 16px;font-size:14px">Salvar</button>
+    </div>
+    <div class="pf-body">
+      <label class="pf-lbl" for="gen-nome">Nome</label>
+      <input type="text" id="gen-nome" class="gen-linha" style="font-size:19px;font-weight:600" value="${escapeHtml(nomeInicial)}" placeholder="Ex: Cachaça prata">
+      <div id="gen-media" style="margin-top:16px"></div>
+      <div class="pf-lbl" id="gen-qtd" style="margin-top:20px"></div>
+      <div class="grid2">
+        <select id="gen-cat" class="gen-linha" aria-label="Categoria"><option value="">Todas categorias</option>${plainOptionsHTML(CATS)}</select>
+        <select id="gen-sub" class="gen-linha" aria-label="Subcategoria"></select>
+      </div>
+      <input type="text" id="gen-busca" class="gen-linha" placeholder="Buscar item" aria-label="Buscar item">
+      <div id="gen-lista" style="flex:none"></div>
+      ${grupo?'<button type="button" id="gen-del" style="align-self:flex-start;background:none;color:var(--danger);padding:0;height:52px;margin-top:12px;flex:none">Excluir ingrediente genérico</button>':''}
+    </div>
+  </div>`, level, {full:true});
+  const $ = id => document.getElementById(id);
+  const cat = $('gen-cat'), sub = $('gen-sub');
+  const subOpts = ()=>{ sub.innerHTML = '<option value="">Todas subcategorias</option>' + plainOptionsHTML(cat.value ? subcatsOf(Number(cat.value)) : SUBCATS); };
+  cat.value = comum('categoriaId') || ''; subOpts(); sub.value = comum('subcategoriaId') || '';
+  const inicial = assinatura();
+  const marcarSujo = ()=>{ camada.dirty = assinatura()!==inicial; };
+  const ordenados = [...ITEMS].sort((a,b)=> (marcados.has(b.id)?1:0)-(marcados.has(a.id)?1:0) || a.nome.localeCompare(b.nome));
+  function pintarResumo(){
+    const st = statsGenerico(ITEMS.filter(i=>marcados.has(i.id)), null);
+    $('gen-qtd').textContent = `Itens · ${marcados.size} ${marcados.size===1?'marcado':'marcados'}`;
+    $('gen-media').innerHTML = !marcados.size ? '' : st.valorPorBase==null
+      ? '<div class="view-nota">Média indisponível: itens marcados sem preço de referência.</div>'
+      : `<div class="view-nota">Média atual</div><div style="font-size:24px;font-weight:800;color:var(--accent)">${fmtCustoPorBase(st.valorPorBase, st.dimensao)}</div><div class="view-nota">${st.n} de ${st.linhas.length} itens · ${escapeHtml(periodoGenericoTxt(st))}</div>`;
+  }
+  function pintarLista(){
+    const q = semAcento($('gen-busca').value.trim());
+    const st = statsGenerico(ITEMS.filter(i=>marcados.has(i.id)), null);
+    const porId = new Map(st.linhas.map(l=>[l.item.id, l]));
+    const vis = ordenados.filter(i=> (!q || semAcento(i.nome).includes(q)) && (!cat.value || String(i.categoriaId)===cat.value) && (!sub.value || String(i.subcategoriaId)===sub.value));
+    $('gen-lista').innerHTML = vis.map(i=>{
+      const c = custoPorBaseDoItem(i.id), l = porId.get(i.id);
+      const fora = l && !l.usado ? `<div class="view-nota">fora da média: ${motivoForaDaMedia(l, st.dimensao)}</div>` : '';
+      return `<label class="gen-item"><input type="checkbox" data-id="${i.id}" ${marcados.has(i.id)?'checked':''}><span style="flex:1;min-width:0">${escapeHtml(i.nome)}${fora}</span><span class="gen-preco">${c?fmtCustoPorBase(c.valorPorBase, c.dimensao):'sem preço'}</span></label>`;
+    }).join('') || '<p class="hint">Nada encontrado.</p>';
+  }
+  pintarResumo(); pintarLista();
+  $('gen-nome').addEventListener('input', marcarSujo);
+  $('gen-busca').addEventListener('input', ()=>{ pintarLista(); marcarSujo(); });
+  cat.addEventListener('change', ()=>{ subOpts(); pintarLista(); marcarSujo(); });
+  sub.addEventListener('change', ()=>{ pintarLista(); marcarSujo(); });
+  $('gen-lista').addEventListener('change', e=>{
+    const id = Number(e.target.dataset.id);
+    if(e.target.checked) marcados.add(id); else marcados.delete(id);
+    pintarResumo(); pintarLista(); marcarSujo();
+  });
+  $('gen-cancel').addEventListener('click', ()=> closeLayer(level));
+  const terminar = async (id)=>{
+    await reloadAll();
+    camada.dirty = false;
+    closeLayer(level);
+    executarAposHistorico(()=>{ if(opts.onFim) opts.onFim(id); });
+  };
+  let gravando = false;
+  $('gen-save').addEventListener('click', async ()=>{
+    const nome = $('gen-nome').value.trim();
+    if(!nome){ avisar('Informe o nome.'); return; }
+    if(GRUPOS_ITENS.some(g=>(!grupo || g.id!==grupo.id) && semAcento(g.nome)===semAcento(nome))){ avisar('Já existe um ingrediente genérico com esse nome.'); return; }
+    if(!marcados.size){ avisar('Marque pelo menos um item.'); return; }
+    if(gravando) return; gravando = true;
+    const id = await putRecord('grupos_itens', grupo ? {...grupo, nome} : {nome});
+    const gid = grupo ? grupo.id : id;
+    const jaTem = new Set();
+    for(const m of GRUPO_ITENS_MEMBROS.filter(m=>m.grupoId===gid)){
+      if(marcados.has(m.itemId) && !jaTem.has(m.itemId)) jaTem.add(m.itemId);
+      else await deleteRecord('grupo_itens_membros', m.id);
+    }
+    for(const itemId of marcados) if(!jaTem.has(itemId)) await putRecord('grupo_itens_membros', {grupoId:gid, itemId});
+    await terminar(gid);
+  });
+  if(grupo) $('gen-del').addEventListener('click', async ()=>{
+    const nRec = new Set(RECEITA_INGREDIENTES.filter(i=>i.grupoId===grupo.id).map(i=>i.receitaId)).size;
+    const nPrep = new Set(PREPARO_INGREDIENTES.filter(i=>i.grupoId===grupo.id).map(i=>i.preparoId)).size;
+    let msg = 'Excluir este ingrediente genérico? Os itens e os preços continuam.';
+    if(nRec||nPrep) msg += `\n\n⚠️ Usado em ${nRec} receita(s) e ${nPrep} preparo(s): essas linhas ficarão como "(ingrediente genérico removido)" e sem custo.`;
+    if(!await confirmar(msg)) return;
+    for(const m of GRUPO_ITENS_MEMBROS.filter(m=>m.grupoId===grupo.id)) await deleteRecord('grupo_itens_membros', m.id);
+    await deleteRecord('grupos_itens', grupo.id);
+    await terminar(null);
+  });
+}
 /* Dado o tipo/id escolhido no seletor de ingrediente, retorna a unidadeId "sugerida" pra pré-preencher (ou null) */
 function unidadeSugeridaParaAlvo(tipo, id){
   if(tipo==='item'){
@@ -3920,7 +4090,7 @@ function custoPorBaseDoItem(itemId){
     .filter(v=>v!=null && isFinite(v));
   if(!custosPorBase.length) return null;
   const dimensao = unidadeById(janela.precos[0].unidadeRefId).dimensao;
-  return { valorPorBase: mediaSimples(custosPorBase), dimensao, nota: notaDaJanela(janela) };
+  return { valorPorBase: mediaSimples(custosPorBase), dimensao, nota: notaDaJanela(janela), tipo: janela.tipo, data: janela.data||null };
 }
 /* Rodadas de uma transformação: [{cozido, caldo, pure}] (purê com caldo). Cada linha é uma rodada de
    processamento; o cozimento é feito de uma vez só, então a soma dos "cozido" é o total que foi ao fogo.
@@ -4240,10 +4410,9 @@ function custoIngrediente(ing, path, ctx){
     base = custoPorBaseDoItem(ing.itemId);
     if(!base) return {valor:null, motivo:'item sem preço de referência cadastrado'};
   } else if(ing.grupoId){
-    const membros = GRUPO_ITENS_MEMBROS.filter(m=>m.grupoId===ing.grupoId);
-    const custos = membros.map(m=>custoPorBaseDoItem(m.itemId)).filter(c=>c && c.dimensao===ingUnidade.dimensao);
-    if(!custos.length) return {valor:null, motivo:'nenhum item do grupo com preço de referência compatível'};
-    base = { valorPorBase: mediaSimples(custos.map(c=>c.valorPorBase)), dimensao: ingUnidade.dimensao };
+    const st = statsGenerico(itensDoGenerico(ing.grupoId), ingUnidade.dimensao);
+    if(st.valorPorBase==null) return {valor:null, motivo:'nenhum item do ingrediente genérico com preço de referência compatível'};
+    base = { valorPorBase: st.valorPorBase, dimensao: ingUnidade.dimensao, nota: st.nota };
   } else {
     base = custoPorBaseDaReceita(ing.subReceitaId, path);
     if(base.valor===null) return base; // já vem no formato {valor:null, motivo}
@@ -4268,7 +4437,7 @@ function custoIngrediente(ing, path, ctx){
       ? 'unidade da receita e do item são de dimensões diferentes (cadastre no item a conversão: 1 un = X g ou a densidade, ex.: 100 ml = 92 g)'
       : 'unidade da receita e do rendimento da sub-receita são de dimensões diferentes (sem conversão cadastrada)'};
   }
-  if(!ing.itemId) return {valor: qtdEmBase*base.valorPorBase, motivo:null, parcial: base.parcial||false};
+  if(!ing.itemId) return {valor: qtdEmBase*base.valorPorBase, motivo:null, parcial: base.parcial||false, nota: base.nota||null};
   // regra de custo: aplicada sobre o TOTAL do item na receita/preparo (ctx) e rateada entre as linhas
   const ent = ctx ? ctx.get(ing.itemId) : null;
   let cobrada = qtdEmBase, aplicada = false, descricao = null, consol = false;
@@ -4366,10 +4535,13 @@ function openReceitaView(receita, opts){
 
   let ingredientesHtml = '';
   let secaoAtual = null;
+  const ctxRegras = montarCtxRegras(ings);
   for(const ing of ings){
     const secao = ing.secao || '';
     if(secao !== secaoAtual){ secaoAtual = secao; if(secao) ingredientesHtml += `<div class="view-secao">${escapeHtml(secao)}</div>`; }
-    ingredientesHtml += `<div class="view-ing-linha">${ingredienteLinhaTexto(ing)}${ingredienteNotasHTML(ing)}</div>`;
+    const c = custoIngrediente(ing, new Set([receita.id]), ctxRegras);
+    const custoLinha = c.valor!=null ? ` <span class="hint">≈ ${fmtMoney(c.valor)}${escapeHtml(custoRegraTxt(c))}</span>` : ` <span class="hint">(${escapeHtml(c.motivo)})</span>`;
+    ingredientesHtml += `<div class="view-ing-linha">${ingredienteLinhaTexto(ing)}${custoLinha}${ing.grupoId?genericoDetalheHTML(ing):''}${ingredienteNotasHTML(ing)}</div>`;
   }
   if(!ings.length) ingredientesHtml = '<p class="hint">Nenhum ingrediente cadastrado.</p>';
 
@@ -4578,7 +4750,7 @@ function openReceitaForm(receita){
     const estadoOpts = ESTADOS.map(e=>`<option value="${e.id}" ${ing.estadoId===e.id?'selected':''}>${escapeHtml(e.nome)}</option>`).join('');
     const unidadeOpts = UNIDADES.map(u=>`<option value="${u.id}" ${ing.unidadeId===u.id?'selected':''}>${escapeHtml(u.nome)} (${escapeHtml(u.simbolo)})</option>`).join('');
     return `<div class="card" style="cursor:default;display:block" data-idx="${idx}">
-      <button type="button" class="btn btn-outline btn-sm ing-alvo-btn" data-idx="${idx}" style="width:100%;text-align:left;white-space:normal">${label?escapeHtml(label):'Selecione item, grupo ou receita...'}</button>
+      <button type="button" class="btn btn-outline btn-sm ing-alvo-btn" data-idx="${idx}" style="width:100%;text-align:left;white-space:normal">${label?escapeHtml(label):'Selecione item, genérico ou receita...'}</button>
       <div class="grid2" style="margin-top:6px">
         <input type="text" class="ing-qtd" data-idx="${idx}" placeholder="Quantidade">
         <select class="ing-unidade" data-idx="${idx}"><option value="">Unidade</option>${unidadeOpts}</select>
@@ -4647,6 +4819,7 @@ function openReceitaForm(receita){
       const idx = Number(e.currentTarget.dataset.idx);
       openIngredientePicker({
         excluirReceitaId: editing?receita.id:null,
+        onMudou: ()=> renderIngredientesList(),
         onSelect: (tipo,id)=>{
           ingredientesState[idx].itemId = tipo==='item'?Number(id):null;
           ingredientesState[idx].grupoId = tipo==='grupo'?Number(id):null;
@@ -6267,7 +6440,7 @@ function openPreparoForm(receita, preparo){
     const padrao = ing.itemId ? rendimentoPadraoReceita(receita.id, ing.itemId) : null;
     return `<div class="card" style="cursor:default;display:block" data-idx="${idx}">
       ${ing.secao?`<div class="meta">${escapeHtml(ing.secao)}</div>`:''}
-      <button type="button" class="btn btn-outline btn-sm pi-alvo-btn" data-idx="${idx}" style="width:100%;text-align:left;white-space:normal">${label?escapeHtml(label):'Selecione item, grupo ou receita...'}</button>
+      <button type="button" class="btn btn-outline btn-sm pi-alvo-btn" data-idx="${idx}" style="width:100%;text-align:left;white-space:normal">${label?escapeHtml(label):'Selecione item, genérico ou receita...'}</button>
       <div class="grid2" style="margin-top:6px">
         <div class="hint" style="align-self:center">Previsto: ${escapeHtml(previstoTxt)}</div>
         <select class="pi-unidade" data-idx="${idx}"><option value="">Unidade</option>${unidadeOpts}</select>
@@ -6347,6 +6520,7 @@ function openPreparoForm(receita, preparo){
       const idx = Number(e.currentTarget.dataset.idx);
       openIngredientePicker({
         excluirReceitaId: receita.id,
+        onMudou: ()=> ppRenderIngList(),
         onSelect: (tipo,id)=>{
           ingState[idx].itemId = tipo==='item'?Number(id):null;
           ingState[idx].grupoId = tipo==='grupo'?Number(id):null;
@@ -8826,7 +9000,7 @@ applyDefaultsToUI();
 fillConfiguracoesForm();
 ativarTelaAcesa();
 /* ---- PWA: versão, armazenamento persistente e service worker ---- */
-const APP_VERSION = 'v1_80';
+const APP_VERSION = 'v1_81';
 document.getElementById('appVersaoTxt').textContent = APP_VERSION;
 if(navigator.storage && navigator.storage.persist){
   navigator.storage.persist().then(ok=>{
