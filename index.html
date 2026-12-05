@@ -1572,10 +1572,10 @@ function alvoLabelDoIngrediente(ing){
   if(ing.subReceitaId){ const r=RECEITAS.find(x=>x.id===ing.subReceitaId); return r?('Receita: '+r.nome):'(receita removida)'; }
   return null;
 }
-function openIngredientePicker({excluirReceitaId, onSelect, apenasItens, onMudou}){
+function openIngredientePicker({excluirReceitaId, onSelect, apenasItens, comGenericos, onMudou}){
   ingPickerSheet.innerHTML = `
-    <h3>${apenasItens?'Selecionar item':'Selecionar ingrediente'}</h3>
-    <div class="searchbar"><div class="search-wrap"><input type="text" id="ip-texto" placeholder="${apenasItens?'Nome do item...':'Nome do item, genérico ou receita...'}"><button type="button" class="search-clear" data-target="ip-texto" aria-label="Limpar">✕</button></div></div>
+    <h3>${apenasItens&&!comGenericos?'Selecionar item':'Selecionar ingrediente'}</h3>
+    <div class="searchbar"><div class="search-wrap"><input type="text" id="ip-texto" placeholder="${apenasItens?(comGenericos?'Nome do item ou genérico...':'Nome do item...'):'Nome do item, genérico ou receita...'}"><button type="button" class="search-clear" data-target="ip-texto" aria-label="Limpar">✕</button></div></div>
     <div style="display:flex;gap:6px;align-items:center;margin-top:8px">
       <button type="button" class="btn btn-outline btn-xs" id="ip-toggle-filtros">+ Filtros</button>
       <button type="button" class="btn btn-outline btn-xs" id="ip-limpar">✕ Limpar</button>
@@ -1594,7 +1594,7 @@ function openIngredientePicker({excluirReceitaId, onSelect, apenasItens, onMudou
         <select id="ip-rsubcat" style="margin-top:6px"><option value="">Todas subcategorias (receita)</option></select>
       </div>`}
     </div>
-    ${apenasItens?'':'<button type="button" id="ip-novo-gen" class="gen-novo">+ Novo ingrediente genérico</button>'}
+    ${apenasItens&&!comGenericos?'':'<button type="button" id="ip-novo-gen" class="gen-novo">+ Novo ingrediente genérico</button>'}
     <div id="ip-lista-wrap"><div id="ip-lista"></div></div>
     <div class="sheet-actions"><button class="btn btn-outline btn-block" id="ip-cancelar">Cancelar</button></div>
   `;
@@ -1664,7 +1664,7 @@ function openIngredientePicker({excluirReceitaId, onSelect, apenasItens, onMudou
       if(subcatFilter && String(i.subcategoriaId)!==subcatFilter) return false;
       return true;
     });
-    const gruposFiltrados = (apenasItens || receitaFilterAtivo) ? [] : GRUPOS_ITENS.filter(g=> !q || semAcento(g.nome).includes(q));
+    const gruposFiltrados = ((apenasItens && !comGenericos) || receitaFilterAtivo) ? [] : GRUPOS_ITENS.filter(g=> !q || semAcento(g.nome).includes(q));
     const receitasFiltradas = (apenasItens || itemFilterAtivo) ? [] : RECEITAS.filter(r=>{
       if(r.id===excluirReceitaId) return false;
       if(q && !semAcento(r.nome).includes(q)) return false;
@@ -1699,10 +1699,10 @@ function openIngredientePicker({excluirReceitaId, onSelect, apenasItens, onMudou
     executarAposHistorico(()=>openGenericoForm(grupo, {nome, onFim:(id)=>{
       if(onMudou) onMudou();
       if(!grupo) onSelect('grupo', String(id));
-      else openIngredientePicker({excluirReceitaId, onSelect, apenasItens, onMudou});
+      else openIngredientePicker({excluirReceitaId, onSelect, apenasItens, comGenericos, onMudou});
     }}));
   }
-  if(!apenasItens) document.getElementById('ip-novo-gen').addEventListener('click', ()=> abrirGenerico(null));
+  if(!apenasItens || comGenericos) document.getElementById('ip-novo-gen').addEventListener('click', ()=> abrirGenerico(null));
   renderLista();
   document.getElementById('ip-texto').addEventListener('input', renderLista);
   document.getElementById('ip-toggle-filtros').addEventListener('click', ()=>{
@@ -7517,10 +7517,23 @@ function impResolverAuto(tipo, nome, chave, equivs){
     const ex = lista.find(x=>normalizeNome(x.nome)===chave);
     if(ex) return {alvo:{t:'id', id:ex.id, origem:'auto'}, fator:1, sugestoes:[]};
   }
+  const ehItem = tipo==='item';
+  if(ehItem){
+    const g = GRUPOS_ITENS.find(x=>normalizeNome(x.nome)===chave);
+    if(g) return {alvo:{t:'gen', id:g.id, origem:'auto'}, fator:1, sugestoes:[]};
+  }
   const lem = equivs.find(e=>e.tipo===tipo && e.chave===chave);
-  if(lem && lista.some(x=>x.id===lem.alvoId)) return {alvo:{t:'id', id:lem.alvoId, origem:'lembrado'}, fator:1, sugestoes:[]};
-  return {alvo:null, fator:1, sugestoes: impSugerir(nome, lista)};
+  if(lem){
+    const gen = lem.alvoTipo==='grupo';
+    if((gen ? GRUPOS_ITENS : lista).some(x=>x.id===lem.alvoId)) return {alvo:{t:gen?'gen':'id', id:lem.alvoId, origem:'lembrado'}, fator:1, sugestoes:[]};
+  }
+  // sugestões de ingrediente misturam itens (id) e genéricos ('g:id'), os mais parecidos primeiro
+  const sugestoes = ehItem
+    ? impSugerir(nome, [...GRUPOS_ITENS.map(g=>({id:'g:'+g.id, nome:g.nome})), ...lista])
+    : impSugerir(nome, lista);
+  return {alvo:null, fator:1, sugestoes};
 }
+function impGenericoPorId(id){ return GRUPOS_ITENS.find(g=>g.id===Number(id)); }
 function impParseQtd(v){
   if(v==null || v==='') return null;
   if(typeof v==='number') return (isFinite(v) && v>=0) ? v : null;
@@ -7604,6 +7617,7 @@ function impDestinoTxt(e){
   if(!e.alvo) return '⚠ pendente';
   if(e.alvo.t==='novo') return 'criar novo: '+(e.alvo.dados ? e.alvo.dados.nome : impCap(e.nome))+(e.alvo.dados ? ' (cadastro preenchido)' : ' (só com o nome)');
   if(e.alvo.t==='nenhum') return ({item:'ignorar (vai para a observação da receita)', unidade:'sem unidade (fica no texto)', estado:'sem estado', categoria:'sem categoria'})[e.tipo];
+  if(e.alvo.t==='gen'){ const g = impGenericoPorId(e.alvo.id); return g ? g.nome+' (genérico)' : '(removido)'; }
   const reg = impRegPorId(e.tipo, e.alvo.id);
   return reg ? impNomeReg(e.tipo, reg) : '(removido)';
 }
@@ -7616,7 +7630,7 @@ function impLinhaIng(row){
     if(un && un.alvo && un.alvo.t==='id'){ const u = impRegPorId('unidade', un.alvo.id); if(u) q += ' '+u.simbolo; }
     else if(un && un.alvo && un.alvo.t==='nenhum') q = '';
   }
-  let nome = it.alvo ? (it.alvo.t==='id' ? ((impRegPorId('item',it.alvo.id)||{}).nome||'?') : (it.alvo.t==='novo' ? (it.alvo.dados ? it.alvo.dados.nome : impCap(it.nome))+' (novo)' : '(ignorado) '+it.nome)) : '⚠ '+it.nome;
+  let nome = it.alvo ? (it.alvo.t==='gen' ? ((impGenericoPorId(it.alvo.id)||{}).nome||'?')+' (genérico)' : it.alvo.t==='id' ? ((impRegPorId('item',it.alvo.id)||{}).nome||'?') : (it.alvo.t==='novo' ? (it.alvo.dados ? it.alvo.dados.nome : impCap(it.nome))+' (novo)' : '(ignorado) '+it.nome)) : '⚠ '+it.nome;
   let est = '';
   if(row.est && row.est.alvo){
     if(row.est.alvo.t==='id') est = (impRegPorId('estado',row.est.alvo.id)||{}).nome||'';
@@ -7625,13 +7639,17 @@ function impLinhaIng(row){
   return `${q?escapeHtml(q)+' · ':''}${escapeHtml(nome)}${est?' — '+escapeHtml(est.toLowerCase()):''}`;
 }
 function impEntradaHTML(e){
-  const sug = e.sugestoes.map(id=>impRegPorId(e.tipo,id)).filter(Boolean);
+  const sug = e.sugestoes.map(id=>{
+    if(String(id).startsWith('g:')){ const g = impGenericoPorId(String(id).slice(2)); return g ? {id, nome:g.nome+' (genérico)'} : null; }
+    return impRegPorId(e.tipo,id);
+  }).filter(Boolean);
   const dados = `data-tipo="${e.tipo}" data-chave="${escapeHtml(e.chave)}"`;
   let acoes = '';
   if(e.tipo==='item'){
     acoes = sug.map(s=>`<button type="button" class="btn btn-accent btn-xs" ${dados} data-act="sug" data-id="${s.id}">Usar: ${escapeHtml(s.nome)}</button>`).join('')
-      + `<button type="button" class="btn btn-outline btn-xs" ${dados} data-act="esc">Escolher item…</button>`
+      + `<button type="button" class="btn btn-outline btn-xs" ${dados} data-act="esc">Escolher item ou genérico…</button>`
       + `<button type="button" class="btn btn-outline btn-xs" ${dados} data-act="novo">Cadastrar item…</button>`
+      + `<button type="button" class="btn btn-outline btn-xs" ${dados} data-act="gen">Criar genérico…</button>`
       + `<button type="button" class="btn btn-outline btn-xs" ${dados} data-act="ign">Ignorar</button>`;
   } else {
     const lista = IMP_TIPOS[e.tipo].lista();
@@ -7650,6 +7668,8 @@ function impEntradaHTML(e){
 function impRender(plano){
   const el = document.getElementById('imp-conteudo');
   if(!el) return;
+  // genérico excluído pelo seletor durante a conferência volta a ser pendência
+  for(const e of plano.ent.item.values()) if(e.alvo && e.alvo.t==='gen' && !impGenericoPorId(e.alvo.id)) e.alvo = null;
   const pend = impPendentes(plano);
   const incl = plano.receitas.filter(r=>r.incluir).length;
   let h = `<p class="hint">${plano.receitas.length} receita${plano.receitas.length===1?'':'s'} no arquivo${plano.invalidas?` (${plano.invalidas} sem nome, ignorada${plano.invalidas===1?'':'s'})`:''}. Nada foi gravado ainda.</p>`;
@@ -7697,6 +7717,7 @@ function impRender(plano){
 function impAplicar(e, valor){
   if(valor==='__novo__') e.alvo = {t:'novo'};
   else if(valor==='__nenhum__') e.alvo = {t:'nenhum'};
+  else if(String(valor).startsWith('g:')) e.alvo = {t:'gen', id:Number(String(valor).slice(2)), origem:'manual'};
   else if(valor) e.alvo = {t:'id', id:Number(valor), origem:'manual'};
 }
 /* Dimensão sugerida para um item novo: a da primeira unidade já resolvida entre os ingredientes que o usam. */
@@ -7753,7 +7774,12 @@ function impAbrirConferencia(plano){
     else if(act==='ign') impAplicar(e, '__nenhum__');
     else if(act==='rev') e.alvo = null;
     else if(act==='esc'){
-      openIngredientePicker({apenasItens:true, onSelect:(tipo,id)=>{ impAplicar(e, id); impRender(plano); }});
+      openIngredientePicker({apenasItens:true, comGenericos:true, onMudou:()=>impRender(plano),
+        onSelect:(tipo,id)=>{ impAplicar(e, tipo==='grupo' ? 'g:'+id : id); impRender(plano); }});
+      return;
+    }
+    else if(act==='gen'){   // o genérico é gravado na hora (só agrupa itens que já existem)
+      openGenericoForm(null, {nome: impCap(e.nome), onFim:(id)=>{ if(id) impAplicar(e, 'g:'+id); impRender(plano); }});
       return;
     }
     impRender(plano);
@@ -7843,8 +7869,9 @@ function impExecutar(plano){
               naoImportados.push([[g.qtdTxt, g.unTxt].filter(Boolean).join(' '), g.item.nome, g.est ? g.est.nome : '', g.observacao].filter(Boolean).join(' '));
               continue;
             }
-            let itemId = g.item.alvo.t==='id' ? g.item.alvo.id : g.item.novoId;
-            if(itemId==null){   // item novo, criado na primeira vez que aparece (herda a dimensão da primeira unidade conhecida)
+            const grupoId = g.item.alvo.t==='gen' ? g.item.alvo.id : null;
+            let itemId = g.item.alvo.t==='id' ? g.item.alvo.id : (grupoId ? null : g.item.novoId);
+            if(!grupoId && itemId==null){   // item novo, criado na primeira vez que aparece (herda a dimensão da primeira unidade conhecida)
               const u = unId ? unidadeById(unId) : null;
               const dados = g.item.alvo.dados;   // cadastro preenchido na conferência ("Cadastrar item…"), se houver
               const obj = dados ? {...dados} : {nome: impCap(g.item.nome), categoriaId: plano.catItensNovos ? Number(plano.catItensNovos) : null, subcategoriaId:null, obs:'', foto:null};
@@ -7854,7 +7881,7 @@ function impExecutar(plano){
               resumo.itensNovos++;
             }
             const estadoId = g.est ? await idDe(g.est, 'estados', 'estadosNovos') : null;
-            ingsGravar.push({itemId, grupoId:null, subReceitaId:null, quantidade, unidadeId:unId, estadoId, secao:g.secao||'', observacao: observacao||'', ordem: ordem++, rendimentoPercent:null});
+            ingsGravar.push({itemId: grupoId ? null : itemId, grupoId, subReceitaId:null, quantidade, unidadeId:unId, estadoId, secao:g.secao||'', observacao: observacao||'', ordem: ordem++, rendimentoPercent:null});
           }
           let obs = rec.obs;
           if(naoImportados.length) obs = (obs ? obs+'\n\n' : '') + 'Ingredientes não importados:\n' + naoImportados.map(x=>'- '+x).join('\n');
@@ -7872,9 +7899,9 @@ function impExecutar(plano){
         for(const tipo of Object.keys(IMP_TIPOS)){
           for(const e of plano.ent[tipo].values()){
             if(![...e.usos].some(i=>usadas.has(i))) continue;
-            if(!e.alvo || e.alvo.t!=='id' || e.alvo.origem!=='manual') continue;
+            if(!e.alvo || (e.alvo.t!=='id' && e.alvo.t!=='gen') || e.alvo.origem!=='manual') continue;
             const antigo = plano.equivs.find(x=>x.tipo===tipo && x.chave===e.chave);
-            await put('importacao_equivalencias', {...(antigo?{id:antigo.id}:{}), tipo, chave:e.chave, alvoId:e.alvo.id});
+            await put('importacao_equivalencias', {...(antigo?{id:antigo.id}:{}), tipo, chave:e.chave, alvoId:e.alvo.id, ...(e.alvo.t==='gen'?{alvoTipo:'grupo'}:{})});
             resumo.equivalencias++;
           }
         }
@@ -7947,6 +7974,9 @@ REGRAS DOS INGREDIENTES (importante: evitam item duplicado no app)
 
 MINHA LISTA DE ITENS
 ${lista(ord(ITEMS.map(i=>i.nome)))}
+
+MINHA LISTA DE INGREDIENTES GENÉRICOS (valem como "nome" de ingrediente quando a receita não pede um produto ou marca específica)
+${lista(ord(GRUPOS_ITENS.map(g=>g.nome)))}
 
 MINHA LISTA DE UNIDADES (nome e símbolo)
 ${lista(UNIDADES.map(u=>`${u.nome} (${u.simbolo})`))}
@@ -9000,7 +9030,7 @@ applyDefaultsToUI();
 fillConfiguracoesForm();
 ativarTelaAcesa();
 /* ---- PWA: versão, armazenamento persistente e service worker ---- */
-const APP_VERSION = 'v1_81';
+const APP_VERSION = 'v1_82';
 document.getElementById('appVersaoTxt').textContent = APP_VERSION;
 if(navigator.storage && navigator.storage.persist){
   navigator.storage.persist().then(ok=>{
